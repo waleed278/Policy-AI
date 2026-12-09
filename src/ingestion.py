@@ -11,29 +11,29 @@ docs = [
 
 
 def embed_texts(texts: list[str]) -> np.ndarray:
+    """Embeds and L2-normalizes texts so dot products equal cosine similarity."""
+    if not texts:
+        return np.array([], dtype=np.float32)
     res = client.embeddings.create(model="text-embedding-3-small", input=texts)
-    return np.array([item.embedding for item in res.data], dtype=np.float32)
+    embs = np.array([item.embedding for item in res.data], dtype=np.float32)
+    norms = np.linalg.norm(embs, axis=1, keepdims=True)
+    return embs / np.maximum(norms, 1e-10)
 
 
-def retrieve(query: str, chunks: list[str], chunk_embs: np.ndarray, top_k: int = 2) -> list[str]:
+def retrieve(
+    query: str,
+    chunks: list[str],
+    chunk_embs: np.ndarray,
+    top_k: int = 2,
+    min_score: float = 0.25,
+) -> list[str]:
+    """Retrieves top_k relevant chunks above the minimum similarity threshold."""
+    if len(chunks) == 0:
+        return []
     q_emb = embed_texts([query])[0]
-    scores = (chunk_embs @ q_emb) / (
-        np.linalg.norm(chunk_embs, axis=1) * np.linalg.norm(q_emb) + 1e-10
-    )
+    # Because embeddings are pre-normalized, dot product == cosine similarity
+    scores = chunk_embs @ q_emb
     top_indices = np.argsort(scores)[::-1][:top_k]
-    return [chunks[i] for i in top_indices]
+    return [chunks[i] for i in top_indices if scores[i] >= min_score]
 
 
-def answer_question(query: str, chunks: list[str], chunk_embs: np.ndarray) -> str:
-    context = "\n".join(f"- {c}" for c in retrieve(query, chunks, chunk_embs))
-    prompt = (
-        "Answer the question using only the context below. "
-        "If the answer isn't in the context, say you don't know.\n\n"
-        f"Context:\n{context}\n\nQuestion: {query}"
-    )
-    resp = client.responses.create(model="gpt-4o-mini", input=prompt)
-    return resp.output_text
-
-
-doc_embeddings = embed_texts(docs)
-print(answer_question("How long does express shipping take?", docs, doc_embeddings))
