@@ -37,3 +37,26 @@ def retrieve(
     return [chunks[i] for i in top_indices if scores[i] >= min_score]
 
 
+def answer_question(query: str, chunks: list[str], chunk_embs: np.ndarray) -> str:
+    """Answers the query strictly using retrieved context."""
+    relevant_chunks = retrieve(query, chunks, chunk_embs)
+    if not relevant_chunks:
+        return "I don't know based on the provided information."
+
+    context = "\n".join(f"- {c}" for c in relevant_chunks)
+    resp = client.responses.create(
+        model="gpt-4o-mini",
+        instructions=(
+            "You are a helpful assistant. Answer the user's question using ONLY "
+            "the provided context. If the answer is not in the context, say "
+            "'I don't know.' Do not use outside knowledge."
+        ),
+        input=f"Context:\n{context}\n\nQuestion: {query}",
+        temperature=0.0,
+    )
+    return resp.output_text
+
+
+if __name__ == "__main__":
+    doc_embeddings = embed_texts(docs)
+    print(answer_question("How long does express shipping take?", docs, doc_embeddings))
